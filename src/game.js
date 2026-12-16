@@ -28,9 +28,18 @@
   const EXPLORE_SECS = 600;   // 9:03 → 9:13
 
   // ---------------- setup ----------------
+  // Graphics: Low / Medium / High, picked on the title screen and remembered. Phones start on Medium, computers on High.
+  const GQS = ['low', 'medium', 'high'];
+  let GQ = (/[?&]q=(low|medium|high)/.exec(location.search) || [])[1] || (() => { try { return localStorage.getItem('box.gq'); } catch (e) { return null; } })();
+  if (!GQS.includes(GQ)) GQ = isTouch ? 'medium' : 'high';
   let R, LV, WORLD, STATIC;
   try {
-    R = new Renderer(canvas, isTouch || /[?&]q=low/.test(location.search) ? { lights: 6, taps: 1, shadowRes: 2048, quality: 'phone' } : { lights: 8, taps: 2, shadowRes: 4096, quality: 'high' });
+    R = new Renderer(canvas, GQ === 'low' ? { lights: 4, taps: 1, shadowRes: 1024, quality: 'low' } : GQ === 'medium' ? { lights: 6, taps: 1, shadowRes: 2048, quality: 'phone' } : { lights: 8, taps: 2, shadowRes: 4096, quality: 'high' });
+    ACT.setQuality(GQ);
+    if (GQ === 'low') {   // fewer pixels (scaled up by the browser), no bloom: runs on old phones and school laptops
+      if (R.bloom) R.bloom.enabled = false;
+      R.resize = (cap) => { const c = R.canvas, sc = Math.min(window.devicePixelRatio || 1, cap || 1) * 0.62, w = Math.max(2, Math.floor(c.clientWidth * sc)), h = Math.max(2, Math.floor(c.clientHeight * sc)); if (c.width !== w || c.height !== h) { R.r.setSize(w, h, false); R.comp.setSize(w, h); } };
+    }
     LV = buildLevel();
     STATIC = R.upload(LV.geo.array());
     LV.geo = null;
@@ -1980,6 +1989,10 @@
     });
   }
   function refreshBest() { $('best').textContent = 'Best escapes — ' + ['easy', 'normal', 'hard'].map((k) => `${DIFF[k].label}: ${getBest(k) ? fmt(getBest(k)) : '—'}`).join(' · '); }
+  document.querySelectorAll('[data-gq]').forEach((b) => { b.classList.toggle('sel', b.dataset.gq === GQ); b.addEventListener('click', () => {
+    if (b.dataset.gq === GQ) return; try { localStorage.setItem('box.gq', b.dataset.gq); } catch (e) {}
+    try { const u = new URL(location.href); u.searchParams.delete('q'); location.replace(u.toString()); } catch (e) { location.reload(); }   // the renderer is set up once, so start the page over with the new setting
+  }); });
   document.querySelectorAll('[data-diff]').forEach((b) => b.addEventListener('click', () => { diffKey = b.dataset.diff; document.querySelectorAll('[data-diff]').forEach((x) => x.classList.toggle('sel', x === b)); }));
   function micLabel() { const t = 'Microphone: ' + (MIC.on ? 'ON — he can hear your room' : 'off'); $('micBtn').textContent = t; $('micBtn2').textContent = t; $('micBtn').classList.toggle('sel', MIC.on); $('micNote').textContent = MIC.err || (MIC.on ? (MIC.ok ? 'Listening while you’re out in the open. Once you’re hiding, it’s off: hold your breath instead.' : 'Your browser will ask to use the microphone.') : 'Optional: let Krampus hear you talk, laugh or scream in real life.'); }
   async function micToggle() {
@@ -2087,7 +2100,7 @@
     if (debug && window.__hold) { lastTime = nowMs; window.__held = (window.__held || 0) + 1; return; } // test tools drive the clock themselves
     const dt = Math.min(0.05, (nowMs - lastTime) / 1000); lastTime = nowMs;
     fpsT += dt; fpsN++; if (fpsT > 1) { fps = fpsN / fpsT; fpsT = 0; fpsN = 0; }
-    R.resize(isTouch ? 1.0 : 1.15);
+    R.resize(GQ === 'high' && !isTouch ? 1.15 : 1.0);
     const sdt = dt * timeScale;
     if (mode !== 'pause' && mode !== 'title' && mode !== 'end') NOW += sdt;
     const pf0 = performance.now();
@@ -2127,7 +2140,7 @@
     const pf1 = performance.now();
     drawWorld(NOW);
     const pf2 = performance.now();
-    R.begin({ vp, view, fov, fear: FEAR, focus: cine && cam.look ? Math.hypot(cam.look[0] - ex, cam.look[1] - ey, cam.look[2] - ez) : 0, eye: [ex, ey, ez], zones: mode === 'title' ? MENU_Z : ZL, k: KV.visible && mode === 'play' ? [KV.x, KV.y + 1.5, KV.z, flick] : [0, -99, 0, 1], alarm: G && mode === 'play' && G.phase === 'escape' ? 1 : 0, time: NOW, lights: mode === 'scare' ? [{ x: ex, y: ey + 0.25, z: ez, r: 4, c: [1, 0.42, 0.3], i: 1.5 }].concat(pickLights([ex, ey, ez])) : mode === 'play' && K && K.state === 'peer' && KV._eye ? [{ x: lerp(ex, KV._eye[0], 0.35), y: lerp(ey, KV._eye[1], 0.35), z: lerp(ez, KV._eye[2], 0.35), r: 3.6, c: [1.0, 0.66, 0.5], i: 3.2 }].concat(pickLights([ex, ey, ez])) : pickLights([ex, ey, ez]), amb: ambDim, expo: 1.3 });
+    R.begin({ vp, view, fov, fear: FEAR, focus: cine && cam.look ? Math.hypot(cam.look[0] - ex, cam.look[1] - ey, cam.look[2] - ez) : 0, eye: [ex, ey, ez], zones: mode === 'title' ? MENU_Z : ZL, k: KV.visible && mode === 'play' ? [KV.x, KV.y + 1.5, KV.z, flick] : [0, -99, 0, 1], alarm: G && mode === 'play' && G.phase === 'escape' ? 1 : 0, time: NOW, lights: mode === 'scare' ? [{ x: ex, y: ey + 0.25, z: ez, r: 4, c: [1, 0.42, 0.3], i: 1.5 }].concat(pickLights([ex, ey, ez])) : mode === 'play' && K && K.state === 'peer' && KV._eye ? [{ x: lerp(ex, KV._eye[0], 0.35), y: lerp(ey, KV._eye[1], 0.35), z: lerp(ez, KV._eye[2], 0.35), r: 3.6, c: [1.0, 0.66, 0.5], i: 3.2 }].concat(pickLights([ex, ey, ez])) : pickLights([ex, ey, ez]), amb: ambDim, expo: GQ === 'low' ? 1.52 : 1.4 });   // a little brighter than before; Low brighter still, to make up for the glow it skips
     R.draw(STATIC);
     if (debug) { const pf3 = performance.now(), PR = window.__prof = window.__prof || { n: 0, upd: 0, world: 0, draw: 0 }; PR.n++; PR.upd += pf1 - pf0; PR.world += pf2 - pf1; PR.draw += pf3 - pf2; }
     R.drawDynamic(BUF.view());
