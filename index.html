@@ -76,6 +76,8 @@
   #peek { position: fixed; inset: 0; z-index: 12; background: rgba(0,0,0,.93); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; opacity: 0; pointer-events: none; transition: opacity .3s; }
   #peekN { font-size: 90px; font-weight: 900; }
   body.explore #alert { display: none; }
+  #vig { display: none; position: fixed; inset: 0; pointer-events: none; z-index: 9; background: radial-gradient(ellipse at center, rgba(0,0,0,0) 45%, rgba(0,0,0,.55) 100%); }
+  .row.opts button { font-size: 0.8em; padding: 5px 10px; } .gqn { margin-top: -8px; min-height: 0; }
   #fps { position: fixed; left: 6px; bottom: 6px; font-size: 11px; opacity: .6; z-index: 30; }
   #list { display: none; position: absolute; left: max(12px, env(safe-area-inset-left)); top: calc(max(12px, env(safe-area-inset-top)) + 66px); background: rgba(20,18,16,0.55); padding: 7px 12px; border-radius: 10px; font-size: 12.5px; line-height: 1.55; }
   #list b { display: block; font-size: 10.5px; letter-spacing: .16em; text-transform: uppercase; color: var(--gold); margin-bottom: 2px; }
@@ -119,6 +121,7 @@
 <canvas id="view"></canvas>
 <div id="loading">Opening the store…</div>
 <div id="fatal"></div>
+<div id="vig"></div>
 <div id="fade"></div>
 <div id="sub"></div>
 <div id="titlecard"><div>BOX</div></div>
@@ -164,10 +167,13 @@
     <button data-diff="hard">Hard</button>
   </div>
   <div class="row gq"><span class="gql">Graphics</span>
+    <button data-gq="lowest">Lowest</button>
     <button data-gq="low">Low</button>
     <button data-gq="medium">Medium</button>
     <button data-gq="high">High</button>
   </div>
+  <div class="row gq opts"><button data-opt="ar"></button><button data-opt="cap"></button><button data-opt="fps"></button></div>
+  <div id="gqNote" class="how gqn"></div>
   <button class="big" id="play">Play the story</button>
   <button id="jump">Jump to the hunt</button>
   <button id="micBtn">Microphone: off</button>
@@ -183,6 +189,7 @@
   <div class="row"><button class="big" id="resume">Resume</button></div>
   <button id="skipAhead">Skip to the end of closing time</button>
   <button id="micBtn2">Microphone: off</button>
+  <div class="row gq opts"><button data-opt="ar"></button><button data-opt="cap"></button><button data-opt="fps"></button></div>
   <button id="quit">Quit to menu</button>
 </div>
 
@@ -6653,7 +6660,7 @@ const ACT = (() => {
   // Level of detail. Every part is built twice at most: full detail for anyone near the camera, and a lighter copy (fewer
   // segments; eyelashes, creases and the like left out) for anyone further away, where it looks the same.
   let EYE = [0, 0, 0], QLO = false, LOD_D = 7;
-  const setQuality = (q) => { QLO = q === 'low'; LOD_D = QLO ? 3.5 : 7; };
+  const setQuality = (q) => { QLO = q === 'low' || q === 'lowest'; LOD_D = q === 'lowest' ? 2.6 : QLO ? 3.5 : 7; };
   const setEye = (e) => { EYE = e; };
   const SEGI = { ellipsoid: [8, 9], sphere: [6], tube: [4], lathe: [6], param: [1, 2], torus: [6, 7], capsule: [5] };
   function loGeo(g) {
@@ -7641,18 +7648,48 @@ const ACT = (() => {
   const EXPLORE_SECS = 600;   // 9:03 → 9:13
 
   // ---------------- setup ----------------
-  // Graphics: Low / Medium / High, picked on the title screen and remembered. Phones start on Medium, computers on High.
-  const GQS = ['low', 'medium', 'high'];
-  let GQ = (/[?&]q=(low|medium|high)/.exec(location.search) || [])[1] || (() => { try { return localStorage.getItem('box.gq'); } catch (e) { return null; } })();
-  if (!GQS.includes(GQ)) GQ = isTouch ? 'medium' : 'high';
+  // Graphics: Lowest / Low / Medium / High, picked on the title screen and remembered. With no saved pick the game
+  // guesses from the machine: Chromebooks and software-drawn browsers start on Lowest, other weak machines on Low,
+  // phones on Medium, everything else on High.
+  const GQS = ['lowest', 'low', 'medium', 'high'];
+  const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
+  function guessQuality() {
+    let gpu = '';
+    try { const c = document.createElement('canvas'), g = c.getContext('webgl2') || c.getContext('webgl'), x = g && g.getExtension('WEBGL_debug_renderer_info'); gpu = x ? String(g.getParameter(x.UNMASKED_RENDERER_WEBGL)) : ''; const lo = g && g.getExtension('WEBGL_lose_context'); if (lo) lo.loseContext(); } catch (e) {}
+    const cores = navigator.hardwareConcurrency || 8, mem = navigator.deviceMemory || 8;
+    if (/SwiftShader|llvmpipe|Software|Basic Render/i.test(gpu) || /CrOS/.test(navigator.userAgent)) return 'lowest';
+    if (/Mali|PowerVR/i.test(gpu)) return isTouch ? 'low' : 'lowest';
+    if (!isTouch && (cores <= 4 || mem <= 4)) return 'low';
+    return isTouch ? 'medium' : 'high';
+  }
+  let GQ = (/[?&]q=(lowest|low|medium|high)/.exec(location.search) || [])[1] || store('box.gq'), GQ_AUTO = false;
+  if (!GQS.includes(GQ)) { GQ = guessQuality(); GQ_AUTO = true; }
+  const GLOW = GQ === 'lowest' || GQ === 'low';
+  // Smoothness options (work on every setting, change live): auto resolution, a 30 fps limit, an fps readout
+  const OPT = { ar: (store('box.ar') || (GQ === 'high' ? '0' : '1')) === '1', cap: store('box.cap') === '1', fps: store('box.fps') === '1' };
+  const BASE = { lowest: 0.5, low: 0.62, medium: 1, high: 1 }[GQ];
+  let DYN = 1, DIRECT = false;   // DYN: how much auto resolution has lowered the picture (1 = not at all)
   let R, LV, WORLD, STATIC;
   try {
-    R = new Renderer(canvas, GQ === 'low' ? { lights: 4, taps: 1, shadowRes: 1024, quality: 'low' } : GQ === 'medium' ? { lights: 6, taps: 1, shadowRes: 2048, quality: 'phone' } : { lights: 8, taps: 2, shadowRes: 4096, quality: 'high' });
+    R = new Renderer(canvas, GQ === 'lowest' ? { lights: 3, taps: 0, shadowRes: 1024, quality: 'low' } : GQ === 'low' ? { lights: 4, taps: 1, shadowRes: 1024, quality: 'low' } : GQ === 'medium' ? { lights: 6, taps: 1, shadowRes: 2048, quality: 'phone' } : { lights: 8, taps: 2, shadowRes: 4096, quality: 'high' });
     ACT.setQuality(GQ);
-    if (GQ === 'low') {   // fewer pixels (scaled up by the browser), no bloom: runs on old phones and school laptops
-      if (R.bloom) R.bloom.enabled = false;
-      R.resize = (cap) => { const c = R.canvas, sc = Math.min(window.devicePixelRatio || 1, cap || 1) * 0.62, w = Math.max(2, Math.floor(c.clientWidth * sc)), h = Math.max(2, Math.floor(c.clientHeight * sc)); if (c.width !== w || c.height !== h) { R.r.setSize(w, h, false); R.comp.setSize(w, h); } };
+    if (GLOW && R.bloom) R.bloom.enabled = false;   // no glow pass: runs on old phones and school laptops
+    if (GQ === 'lowest') {
+      // Chromebook mode: draw straight to the screen (no extra full-screen passes), plain surfaces instead of the
+      // per-pixel noise and bumps, one shadow sample, three lamps, sharper textures off. The vignette is a CSS layer.
+      DIRECT = true;
+      R.end = () => { R.r.setRenderTarget(null); R.r.render(R.scene, R.cam); };
+      const cheap = (m) => { const ob = m.onBeforeCompile; m.onBeforeCompile = (sh, r) => { ob(sh, r); sh.fragmentShader = sh.fragmentShader.replace('float vn(vec3 p){', 'float vn(vec3 p){ return 0.5; }\nfloat vnFull(vec3 p){').replace('vec3 bumpH(vec3 n, float h, float s){', 'vec3 bumpH(vec3 n, float h, float s){ return n; }\nvec3 bumpFull(vec3 n, float h, float s){'); }; m.needsUpdate = true; };
+      cheap(R.mat); cheap(R.glassMat);
+      for (const k in R.U) { const t = R.U[k].value; if (t && t.isTexture && t.anisotropy > 1) { t.anisotropy = 1; t.needsUpdate = true; } }
+      if (R.grade) R.grade.enabled = false;
+      $('vig').style.display = 'block';
     }
+    R.resize = () => {   // one sizing rule for every setting; High and Medium match what they did before
+      const c = R.canvas, cap = GQ === 'high' && !isTouch ? 1.15 : 1.0, sc = Math.min(window.devicePixelRatio || 1, cap) * Math.max(0.34, BASE * DYN);
+      const w = Math.max(2, Math.floor(c.clientWidth * sc)), h = Math.max(2, Math.floor(c.clientHeight * sc));
+      if (c.width !== w || c.height !== h) { R.r.setSize(w, h, false); if (!DIRECT) R.comp.setSize(w, h); }
+    };
     LV = buildLevel();
     STATIC = R.upload(LV.geo.array());
     LV.geo = null;
@@ -8240,7 +8277,7 @@ const ACT = (() => {
       if (p.y < p.floor + p.size * 0.3) { p.y = p.floor + p.size * 0.3; p.vy *= -0.25; p.vx *= 0.55; p.vz *= 0.55; p.spin *= 0.5; }
     }
     particles = particles.filter((p) => p.life > 0);
-    if (particles.length > 1400) particles.splice(0, particles.length - 1400);
+    const pmax = GQ === 'lowest' ? 500 : 1400; if (particles.length > pmax) particles.splice(0, particles.length - pmax);
   }
   let snowT = 0;
   function snowAround(ex, ez, dt, rate) {
@@ -9603,9 +9640,16 @@ const ACT = (() => {
   }
   function refreshBest() { $('best').textContent = 'Best escapes — ' + ['easy', 'normal', 'hard'].map((k) => `${DIFF[k].label}: ${getBest(k) ? fmt(getBest(k)) : '—'}`).join(' · '); }
   document.querySelectorAll('[data-gq]').forEach((b) => { b.classList.toggle('sel', b.dataset.gq === GQ); b.addEventListener('click', () => {
-    if (b.dataset.gq === GQ) return; try { localStorage.setItem('box.gq', b.dataset.gq); } catch (e) {}
+    store('box.gq', b.dataset.gq); if (b.dataset.gq === GQ) { GQ_AUTO = false; $('gqNote').textContent = ''; return; }
     try { const u = new URL(location.href); u.searchParams.delete('q'); location.replace(u.toString()); } catch (e) { location.reload(); }   // the renderer is set up once, so start the page over with the new setting
   }); });
+  $('gqNote').textContent = GQ_AUTO ? 'Picked for this computer' : '';
+  function optLabels() {
+    document.querySelectorAll('[data-opt]').forEach((b) => { const k = b.dataset.opt, on = OPT[k]; b.classList.toggle('sel', on); b.textContent = { ar: 'Auto resolution', cap: '30 fps limit', fps: 'Show fps' }[k] + ': ' + (on ? 'on' : 'off'); });
+    if (!OPT.fps && !debug) $('fps').textContent = '';
+  }
+  document.querySelectorAll('[data-opt]').forEach((b) => b.addEventListener('click', () => { const k = b.dataset.opt; OPT[k] = !OPT[k]; store('box.' + k, OPT[k] ? '1' : '0'); if (k === 'ar' && !OPT.ar) DYN = 1; perfW.n = 0; perfW.t = 0; perfW.cpu = 0; optLabels(); }));
+  optLabels();
   document.querySelectorAll('[data-diff]').forEach((b) => b.addEventListener('click', () => { diffKey = b.dataset.diff; document.querySelectorAll('[data-diff]').forEach((x) => x.classList.toggle('sel', x === b)); }));
   function micLabel() { const t = 'Microphone: ' + (MIC.on ? 'ON — he can hear your room' : 'off'); $('micBtn').textContent = t; $('micBtn2').textContent = t; $('micBtn').classList.toggle('sel', MIC.on); $('micNote').textContent = MIC.err || (MIC.on ? (MIC.ok ? 'Listening while you’re out in the open. Once you’re hiding, it’s off: hold your breath instead.' : 'Your browser will ask to use the microphone.') : 'Optional: let Krampus hear you talk, laugh or scream in real life.'); }
   async function micToggle() {
@@ -9706,14 +9750,31 @@ const ACT = (() => {
   // ---------------- main loop ----------------
   let DBGCAM = null; // test hook: free camera
   let FEAR = 0; // 0..1 screen dread (desaturate, vignette, grain) — set by the Krampus code
-  let titleCam = 0, fpsT = 0, fpsN = 0, fps = 60;
+  let titleCam = 0, fpsT = 0, fpsN = 0, fps = 60, lastDraw = 0;
+  // auto resolution: every second and a half, look at the frame rate. If the graphics card is the hold-up (the frame
+  // took much longer than our own code did), draw fewer pixels; when there's room again, creep back up.
+  const perfW = { t: 0, n: 0, cpu: 0, good: 0, at: 0 };
+  function autoRes(ms, cpuMs) {
+    if (ms > 250) { perfW.t = perfW.n = perfW.cpu = 0; return; }   // tab was hidden or the page stalled: ignore
+    perfW.t += ms; perfW.n++; perfW.cpu += cpuMs;
+    if (perfW.t < 1500) return;
+    const f = 1000 * perfW.n / perfW.t, cpu = perfW.cpu / perfW.n, frameMs = perfW.t / perfW.n; perfW.t = perfW.n = perfW.cpu = 0;
+    if (!OPT.ar) return;
+    const want = OPT.cap ? 28 : 45, gpuBound = frameMs > cpu * 1.4 + 4;
+    if (f < want && gpuBound && DYN > 0.55) { DYN = Math.max(0.55, DYN * 0.86); perfW.good = 0; }
+    else if (f > (OPT.cap ? 29.5 : 56) && DYN < 1) { if (++perfW.good >= 3) { DYN = Math.min(1, DYN * 1.08); perfW.good = 0; } }
+    else perfW.good = 0;
+  }
   const MENU_Z = new Float32Array(16).fill(0.7);
   function frame(nowMs) {
     requestAnimationFrame(frame);   // first, so an error further down can never stop the game for good
     if (debug && window.__hold) { lastTime = nowMs; window.__held = (window.__held || 0) + 1; return; } // test tools drive the clock themselves
+    if (OPT.cap && nowMs - lastDraw < 30) return;   // 30 fps limit: skip every other screen refresh (steadier, cooler, half the work)
+    const rawMs = nowMs - (lastDraw || nowMs); lastDraw = nowMs;
     const dt = Math.min(0.05, (nowMs - lastTime) / 1000); lastTime = nowMs;
-    fpsT += dt; fpsN++; if (fpsT > 1) { fps = fpsN / fpsT; fpsT = 0; fpsN = 0; }
-    R.resize(GQ === 'high' && !isTouch ? 1.15 : 1.0);
+    fpsT += rawMs / 1000; fpsN++; if (fpsT > 1) { fps = fpsN / fpsT; fpsT = 0; fpsN = 0; }
+    const cpu0 = performance.now();
+    R.resize();
     const sdt = dt * timeScale;
     if (mode !== 'pause' && mode !== 'title' && mode !== 'end') NOW += sdt;
     const pf0 = performance.now();
@@ -9747,20 +9808,23 @@ const ACT = (() => {
     }
     if (DBGCAM) { [ex, ey, ez] = DBGCAM.pos; const l = DBGCAM.look; yaw = Math.atan2(l[0] - ex, -(l[2] - ez)); pitch = Math.atan2(l[1] - ey, Math.hypot(l[0] - ex, l[2] - ez)); roll = 0; fov = DBGCAM.fov || 1.0; }
     Object.assign(camInfo, { eye: [ex, ey, ez], yaw, pitch, fov }); ACT.setEye(camInfo.eye);
-    if (mode !== 'pause') snowAround(ex, ez, dt, cine || ez < -0.2 || ex > 64.2 ? 60 : 20);
+    if (mode !== 'pause') snowAround(ex, ez, dt, (cine || ez < -0.2 || ex > 64.2 ? 60 : 20) * (GQ === 'lowest' ? 0.45 : 1));
     const proj = perspective(fov, canvas.width / Math.max(1, canvas.height), 0.04, 170);
     const view = viewFPS(ex, ey, ez, yaw, pitch, roll), vp = mul4(proj, view);
     const pf1 = performance.now();
     drawWorld(NOW);
     const pf2 = performance.now();
-    R.begin({ vp, view, fov, fear: FEAR, focus: cine && cam.look ? Math.hypot(cam.look[0] - ex, cam.look[1] - ey, cam.look[2] - ez) : 0, eye: [ex, ey, ez], zones: mode === 'title' ? MENU_Z : ZL, k: KV.visible && mode === 'play' ? [KV.x, KV.y + 1.5, KV.z, flick] : [0, -99, 0, 1], alarm: G && mode === 'play' && G.phase === 'escape' ? 1 : 0, time: NOW, lights: mode === 'scare' ? [{ x: ex, y: ey + 0.25, z: ez, r: 4, c: [1, 0.42, 0.3], i: 1.5 }].concat(pickLights([ex, ey, ez])) : mode === 'play' && K && K.state === 'peer' && KV._eye ? [{ x: lerp(ex, KV._eye[0], 0.35), y: lerp(ey, KV._eye[1], 0.35), z: lerp(ez, KV._eye[2], 0.35), r: 3.6, c: [1.0, 0.66, 0.5], i: 3.2 }].concat(pickLights([ex, ey, ez])) : pickLights([ex, ey, ez]), amb: ambDim, expo: GQ === 'low' ? 1.52 : 1.4 });   // a little brighter than before; Low brighter still, to make up for the glow it skips
+    R.begin({ vp, view, fov, fear: FEAR, focus: cine && cam.look ? Math.hypot(cam.look[0] - ex, cam.look[1] - ey, cam.look[2] - ez) : 0, eye: [ex, ey, ez], zones: mode === 'title' ? MENU_Z : ZL, k: KV.visible && mode === 'play' ? [KV.x, KV.y + 1.5, KV.z, flick] : [0, -99, 0, 1], alarm: G && mode === 'play' && G.phase === 'escape' ? 1 : 0, time: NOW, lights: mode === 'scare' ? [{ x: ex, y: ey + 0.25, z: ez, r: 4, c: [1, 0.42, 0.3], i: 1.5 }].concat(pickLights([ex, ey, ez])) : mode === 'play' && K && K.state === 'peer' && KV._eye ? [{ x: lerp(ex, KV._eye[0], 0.35), y: lerp(ey, KV._eye[1], 0.35), z: lerp(ez, KV._eye[2], 0.35), r: 3.6, c: [1.0, 0.66, 0.5], i: 3.2 }].concat(pickLights([ex, ey, ez])) : pickLights([ex, ey, ez]), amb: ambDim, expo: GLOW ? 1.52 : 1.4 });   // a little brighter than before; Low brighter still, to make up for the glow it skips
     R.draw(STATIC);
     if (debug) { const pf3 = performance.now(), PR = window.__prof = window.__prof || { n: 0, upd: 0, world: 0, draw: 0 }; PR.n++; PR.upd += pf1 - pf0; PR.world += pf2 - pf1; PR.draw += pf3 - pf2; }
     R.drawDynamic(BUF.view());
     R.drawDynamic(MBUF.view(), 'mul');
     R.drawDynamic(ABUF.view(), 'alpha');
     R.end();
-    if (debug) { $('fps').textContent = fps.toFixed(0) + ' fps'; window.__frames = (window.__frames || 0) + 1; }
+    autoRes(rawMs, performance.now() - cpu0);
+    if (DIRECT) $('vig').style.opacity = (0.75 + FEAR * 0.25).toFixed(2);
+    if (debug || OPT.fps) $('fps').textContent = fps.toFixed(0) + ' fps' + (BASE * DYN < 0.999 ? ' · ' + Math.round(Math.max(0.34, BASE * DYN) * 100) + '% res' : '');
+    if (debug) window.__frames = (window.__frames || 0) + 1;
   }
   function tick(dt) {
     G.time += dt;

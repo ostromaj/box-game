@@ -104,7 +104,7 @@ const ACT = (() => {
   // Level of detail. Every part is built twice at most: full detail for anyone near the camera, and a lighter copy (fewer
   // segments; eyelashes, creases and the like left out) for anyone further away, where it looks the same.
   let EYE = [0, 0, 0], QLO = false, LOD_D = 7;
-  const setQuality = (q) => { QLO = q === 'low'; LOD_D = QLO ? 3.5 : 7; };
+  const setQuality = (q) => { QLO = q === 'low' || q === 'lowest'; LOD_D = q === 'lowest' ? 2.6 : QLO ? 3.5 : 7; };
   const setEye = (e) => { EYE = e; };
   const SEGI = { ellipsoid: [8, 9], sphere: [6], tube: [4], lathe: [6], param: [1, 2], torus: [6, 7], capsule: [5] };
   function loGeo(g) {

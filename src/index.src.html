@@ -76,6 +76,8 @@
   #peek { position: fixed; inset: 0; z-index: 12; background: rgba(0,0,0,.93); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; opacity: 0; pointer-events: none; transition: opacity .3s; }
   #peekN { font-size: 90px; font-weight: 900; }
   body.explore #alert { display: none; }
+  #vig { display: none; position: fixed; inset: 0; pointer-events: none; z-index: 9; background: radial-gradient(ellipse at center, rgba(0,0,0,0) 45%, rgba(0,0,0,.55) 100%); }
+  .row.opts button { font-size: 0.8em; padding: 5px 10px; } .gqn { margin-top: -8px; min-height: 0; }
   #fps { position: fixed; left: 6px; bottom: 6px; font-size: 11px; opacity: .6; z-index: 30; }
   #list { display: none; position: absolute; left: max(12px, env(safe-area-inset-left)); top: calc(max(12px, env(safe-area-inset-top)) + 66px); background: rgba(20,18,16,0.55); padding: 7px 12px; border-radius: 10px; font-size: 12.5px; line-height: 1.55; }
   #list b { display: block; font-size: 10.5px; letter-spacing: .16em; text-transform: uppercase; color: var(--gold); margin-bottom: 2px; }
@@ -119,6 +121,7 @@
 <canvas id="view"></canvas>
 <div id="loading">Opening the store…</div>
 <div id="fatal"></div>
+<div id="vig"></div>
 <div id="fade"></div>
 <div id="sub"></div>
 <div id="titlecard"><div>BOX</div></div>
@@ -164,10 +167,13 @@
     <button data-diff="hard">Hard</button>
   </div>
   <div class="row gq"><span class="gql">Graphics</span>
+    <button data-gq="lowest">Lowest</button>
     <button data-gq="low">Low</button>
     <button data-gq="medium">Medium</button>
     <button data-gq="high">High</button>
   </div>
+  <div class="row gq opts"><button data-opt="ar"></button><button data-opt="cap"></button><button data-opt="fps"></button></div>
+  <div id="gqNote" class="how gqn"></div>
   <button class="big" id="play">Play the story</button>
   <button id="jump">Jump to the hunt</button>
   <button id="micBtn">Microphone: off</button>
@@ -183,6 +189,7 @@
   <div class="row"><button class="big" id="resume">Resume</button></div>
   <button id="skipAhead">Skip to the end of closing time</button>
   <button id="micBtn2">Microphone: off</button>
+  <div class="row gq opts"><button data-opt="ar"></button><button data-opt="cap"></button><button data-opt="fps"></button></div>
   <button id="quit">Quit to menu</button>
 </div>
 
